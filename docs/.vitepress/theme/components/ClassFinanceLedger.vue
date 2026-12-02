@@ -27,6 +27,12 @@ const openVouchers = (tx) => { if (tx.vouchers?.length) voucherView.value = { ti
 const closeVouchers = () => { voucherView.value = null }
 const flash = ref('')
 const gotoReimbFlash = (id) => { gotoReimb(id); flash.value = id; setTimeout(() => { flash.value = '' }, 2400) }
+// 一条流水涉及的全部性质：按 items 去重并保持出现顺序；无 items 时回退顶层分类
+const txCategories = (tx) => {
+  const cats = Array.isArray(tx.items) ? tx.items.map(i => i.category).filter(Boolean) : []
+  const uniq = [...new Set(cats)]
+  return uniq.length ? uniq : [tx.category]
+}
 </script>
 
 <template>
@@ -116,7 +122,7 @@ const gotoReimbFlash = (id) => { gotoReimb(id); flash.value = id; setTimeout(() 
           <div class="tx-info">
             <span class="tx-desc">{{ tx.description }}</span>
             <div class="tx-meta">
-              <span class="tx-category">{{ catLabel(tx.category) }}</span>
+              <span v-for="(c, ci) in txCategories(tx)" :key="ci" class="tx-category">{{ catLabel(c) }}</span>
               <span class="tx-date">{{ formatDate(tx.date) }}</span>
               <span v-if="tx.voucherNo" class="tx-voucherno">{{ t.voucherNo }}: {{ tx.voucherNo }}</span>
               <span v-if="tx.activityId" class="tx-activity"><a class="link-activity" href="#" @click.prevent.stop="gotoActivity(tx.activityId)">{{ t.activity }}: {{ activityTitle(tx.activityId) }}</a></span>
