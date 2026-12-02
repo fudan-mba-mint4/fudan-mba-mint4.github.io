@@ -2,8 +2,24 @@
 // 仅出纳（李浩鹏）可操作：小荷包实际打款后确认，生成支出流水入账公示
 // 硬约束：审核人与付款人不得为同一人（钱账分离）
 import { getSql, corsResponse, optionsResponse, parseBody, requireLogin, logHistory, notify, isMissingTableError, ensureTables } from '../../../../../../_utils.js'
-import { getFinanceRoles, isCashier, isFullFinanceAccess, newId, nextVoucherNo } from '../../../../../../_finance.js'
+import { getFinanceRoles, isCashier, isFullFinanceAccess, newId, nextVoucherNo, FINANCE_CATEGORIES } from '../../../../../../_finance.js'
 import { purgePublicCache } from '../../../../../../_cache.js'
+
+// 报销单明细（{item,category,amount,note,date}）→ 流水明细（{category,amount,description}）
+// 与「记一笔」transactions 通道口径对齐：主分类取明细首行；任一明细非法则返回 null，回退顶层分类
+function buildTxItems(rawItems) {
+  let list
+  try { list = JSON.parse(rawItems || '[]') } catch (e) { return null }
+  if (!Array.isArray(list) || list.length === 0) return null
+  const out = []
+  for (const it of list) {
+    const category = String((it && it.category) || '').trim()
+    const amount = Math.round((Number(it && it.amount) || 0) * 100) / 100
+    if (!FINANCE_CATEGORIES.includes(category) || !(amount > 0)) return null
+    out.push({ category, amount, description: String((it && (it.item || it.name)) || '').trim() })
+  }
+  return out
+}
 
 export async function onRequest(context) {
   const { request, env, params } = context
@@ -46,12 +62,15 @@ export async function onRequest(context) {
     if (existTx.length) return corsResponse({ error: '该报销单已登记过流水（可能通过「记一笔」入账），请勿重复打款' }, 400)
 
     // 生成支出流水（自动分配可读凭证编号 FT-YYYY-NNN，入账公示）
+    // 多行明细随单写入，主分类强制取明细首行（与 transactions 通道一致）；明细不可用则回退顶层分类
+    const txItems = buildTxItems(rb.items) || []
+    const txCategory = txItems.length ? txItems[0].category : (rb.category || 'other')
     const txId = newId('ft')
     const voucherNo = await nextVoucherNo(sql)
     const txDate = rb.expense_date || nowIso.slice(0, 10)
     await sql`
-      INSERT INTO finance_tx (id, voucher_no, date, type, category, amount, description, activity_id, proposal_id, reimbursement_id, vouchers, handler, checker, paid_by)
-      VALUES (${txId}, ${voucherNo}, ${txDate}, 'expense', ${rb.category || 'other'}, ${rb.amount}, ${String(rb.description || '报销支出')}, ${rb.activity_id || null}, ${rb.proposal_id || null}, ${rb.id}, ${JSON.stringify(vouchers)}, ${rb.applicant}, ${rb.audit_by || '财务'}, ${auth.user.name})
+      INSERT INTO finance_tx (id, voucher_no, date, type, category, amount, description, items, activity_id, proposal_id, reimbursement_id, vouchers, handler, checker, paid_by)
+      VALUES (${txId}, ${voucherNo}, ${txDate}, 'expense', ${txCategory}, ${rb.amount}, ${String(rb.description || '报销支出')}, ${JSON.stringify(txItems)}, ${rb.activity_id || null}, ${rb.proposal_id || null}, ${rb.id}, ${JSON.stringify(vouchers)}, ${rb.applicant}, ${rb.audit_by || '财务'}, ${auth.user.name})
     `
     await sql`UPDATE reimbursements SET status = 'paid', paid_by = ${auth.user.name}, paid_at = ${nowIso}, pay_note = ${payNote} WHERE id = ${id}`
     await logHistory(sql, { type: 'finance', action: 'pay', refId: id,
