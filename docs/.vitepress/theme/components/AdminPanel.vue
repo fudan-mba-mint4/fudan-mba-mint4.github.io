@@ -667,7 +667,7 @@
                 <option value="expense">📉 支出</option>
               </select>
             </div>
-            <div class="form-group"><label>日期 <span class="required">*</span></label><input type="date" v-model="finForm.date" required /></div>
+            <div class="form-group"><label>日期 <span class="required">*</span></label><input type="date" v-model="finForm.date" :disabled="finForm.type === 'expense' && !!finForm.reimbursementId" required /><p v-if="finForm.type === 'expense' && finForm.reimbursementId" class="empty-hint">关联报销以班费实际打款日期为准，自动记录</p></div>
           </div>
           <div class="form-group"><label>收支明细（分类-金额，可多行）<span class="required">*</span></label>
             <div class="fin-items-editor">

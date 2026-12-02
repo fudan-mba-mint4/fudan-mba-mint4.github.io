@@ -177,5 +177,7 @@ export function relativeTime(dateStr, now = new Date(), lang = 'zh') {
  * @returns {string}
  */
 export function todayStr() {
-  return new Date().toISOString().split('T')[0]
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }

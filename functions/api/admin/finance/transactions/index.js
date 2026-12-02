@@ -4,6 +4,7 @@
 // 鉴权：仅会计（管账）或出纳（管钱）可登记/删除
 import { getSql, corsResponse, optionsResponse, parseBody, requireLogin, logHistory, notify, isMissingTableError, ensureTables } from '../../../../_utils.js'
 import { getFinanceRoles, isAccountant, isCashier, isFullFinanceAccess, FINANCE_CATEGORIES, INCOME_CATEGORIES, VOUCHER_TYPES, MAX_VOUCHERS_PER_REIMB, newId, nextVoucherNo } from '../../../../_finance.js'
+import { getShanghaiDateParts } from '../../../../_birthday.js'
 import { purgePublicCache } from '../../../../_cache.js'
 
 export async function onRequest(context) {
@@ -23,7 +24,6 @@ export async function onRequest(context) {
       const body = await parseBody(request)
       if (!['income', 'expense'].includes(body.type)) return corsResponse({ error: '无效的收支类型' }, 400)
       if (!body.description || !String(body.description).trim()) return corsResponse({ error: '请填写摘要' }, 400)
-      if (!body.date) return corsResponse({ error: '请选择日期' }, 400)
       const allowedCats = body.type === 'income' ? INCOME_CATEGORIES : FINANCE_CATEGORIES
       if (body.category && !allowedCats.includes(body.category)) return corsResponse({ error: '无效的收支大类' }, 400)
 
@@ -46,6 +46,9 @@ export async function onRequest(context) {
 
       // 支出二选一：关联「已审批通过的报销单」登记付款，或不关联报销的直接付款（须上传支付凭证 + 订单页面截图）
       const reimbursementId = body.reimbursementId ? String(body.reimbursementId) : null
+      // 班费现金账日期：关联报销=班费实际打款当天（上海本地）；直接付款/收入=登记的付款/到账日
+      const finalDate = reimbursementId ? getShanghaiDateParts().iso : String(body.date || '')
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(finalDate)) return corsResponse({ error: '请选择日期' }, 400)
       let vouchers = Array.isArray(body.vouchers)
         ? body.vouchers.filter(v => v && v.url && v.type
           && (/^https:\/\/files\.mint4\.cn\//.test(v.url) || /^\/files\//.test(v.url))
@@ -92,7 +95,7 @@ export async function onRequest(context) {
       const voucherNo = await nextVoucherNo(sql)
       const doInsert = () => sql`
           INSERT INTO finance_tx (id, voucher_no, date, type, category, amount, description, items, activity_id, proposal_id, reimbursement_id, vouchers, handler, checker, paid_by)
-          VALUES (${id}, ${voucherNo}, ${body.date}, ${body.type}, ${finalCategory}, ${finalAmount}, ${String(body.description).trim()}, ${JSON.stringify(items)}, ${body.activityId || null}, ${body.proposalId || null}, ${reimbursementId}, ${JSON.stringify(vouchers)}, ${String(body.handler || auth.user.name)}, ${auth.user.name}, ${body.type === 'expense' ? auth.user.name : null})
+          VALUES (${id}, ${voucherNo}, ${finalDate}, ${body.type}, ${finalCategory}, ${finalAmount}, ${String(body.description).trim()}, ${JSON.stringify(items)}, ${body.activityId || null}, ${body.proposalId || null}, ${reimbursementId}, ${JSON.stringify(vouchers)}, ${String(body.handler || auth.user.name)}, ${auth.user.name}, ${body.type === 'expense' ? auth.user.name : null})
         `
       try {
         await doInsert()

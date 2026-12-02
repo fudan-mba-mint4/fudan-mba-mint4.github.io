@@ -3,6 +3,7 @@
 // 硬约束：审核人与付款人不得为同一人（钱账分离）
 import { getSql, corsResponse, optionsResponse, parseBody, requireLogin, logHistory, notify, isMissingTableError, ensureTables } from '../../../../../../_utils.js'
 import { getFinanceRoles, isCashier, isFullFinanceAccess, newId, nextVoucherNo, FINANCE_CATEGORIES } from '../../../../../../_finance.js'
+import { getShanghaiDateParts } from '../../../../../../_birthday.js'
 import { purgePublicCache } from '../../../../../../_cache.js'
 
 // 报销单明细（{item,category,amount,note,date}）→ 流水明细（{category,amount,description}）
@@ -67,7 +68,8 @@ export async function onRequest(context) {
     const txCategory = txItems.length ? txItems[0].category : (rb.category || 'other')
     const txId = newId('ft')
     const voucherNo = await nextVoucherNo(sql)
-    const txDate = rb.expense_date || nowIso.slice(0, 10)
+    // 班费现金账日期 = 班费实际打款日（上海本地），而非消费/垫付日
+    const txDate = getShanghaiDateParts().iso
     await sql`
       INSERT INTO finance_tx (id, voucher_no, date, type, category, amount, description, items, activity_id, proposal_id, reimbursement_id, vouchers, handler, checker, paid_by)
       VALUES (${txId}, ${voucherNo}, ${txDate}, 'expense', ${txCategory}, ${rb.amount}, ${String(rb.description || '报销支出')}, ${JSON.stringify(txItems)}, ${rb.activity_id || null}, ${rb.proposal_id || null}, ${rb.id}, ${JSON.stringify(vouchers)}, ${rb.applicant}, ${rb.audit_by || '财务'}, ${auth.user.name})
