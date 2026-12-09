@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import { useFinanceV2 } from '../composables/useFinanceV2.js'
+import { fileHref } from '../utils/fileLink.js'
 import '../finance-styles.css'
 import SkeletonBlock from './SkeletonBlock.vue'
 
@@ -289,7 +290,7 @@ const txCategories = (tx) => {
         </div>
         <div class="modal-body">
           <div class="voucher-grid big">
-            <a v-for="(v, i) in voucherView.vouchers" :key="i" :href="v.url" target="_blank" rel="noopener" class="v-thumb">
+            <a v-for="(v, i) in voucherView.vouchers" :key="i" :href="fileHref(v.url, v.name)" target="_blank" rel="noopener" class="v-thumb">
               <img v-if="isImage(v.url)" :src="v.url" :alt="v.name" loading="lazy" />
               <span v-else class="v-file-card">📄 {{ v.name || v.url }}</span>
               <em>{{ voucherTypeLabel(v.type) }}</em>

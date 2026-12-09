@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useFinanceV2 } from '../composables/useFinanceV2.js'
 import { getQueryParam } from '../utils/urlUtils.js'
 import { uploadVoucherFiles, newReimbId, MAX_VOUCHER_FILES } from '../utils/voucherUpload.js'
+import { fileHref } from '../utils/fileLink.js'
 import UploadProgress from './UploadProgress.vue'
 import '../finance-styles.css'
 import SkeletonBlock from './SkeletonBlock.vue'
@@ -302,7 +303,7 @@ watch(() => router.route.path, () => {
                 <input type="file" accept="image/*,.pdf" multiple style="display:none" :disabled="reimbForm.uploading" @change="addVoucherFiles('payment', $event)" />
               </label>
               <div v-for="(v, i) in paymentVouchers" :key="v.url" class="v-file">
-                <a :href="v.url" target="_blank" rel="noopener">{{ v.name }}</a>
+                <a :href="fileHref(v.url, v.name)" target="_blank" rel="noopener">{{ v.name }}</a>
                 <button class="v-rm" @click="removeVoucher(reimbForm.vouchers.indexOf(v))">×</button>
               </div>
             </div>
@@ -313,7 +314,7 @@ watch(() => router.route.path, () => {
                 <input type="file" accept="image/*,.pdf" multiple style="display:none" :disabled="reimbForm.uploading" @change="addVoucherFiles('proof', $event)" />
               </label>
               <div v-for="(v, i) in proofVouchers" :key="v.url" class="v-file">
-                <a :href="v.url" target="_blank" rel="noopener">{{ v.name }}</a>
+                <a :href="fileHref(v.url, v.name)" target="_blank" rel="noopener">{{ v.name }}</a>
                 <button class="v-rm" @click="removeVoucher(reimbForm.vouchers.indexOf(v))">×</button>
               </div>
             </div>
@@ -408,7 +409,7 @@ watch(() => router.route.path, () => {
         </div>
         <div class="modal-body">
           <div class="voucher-grid big">
-            <a v-for="(v, i) in voucherView.vouchers" :key="i" :href="v.url" target="_blank" rel="noopener" class="v-thumb">
+            <a v-for="(v, i) in voucherView.vouchers" :key="i" :href="fileHref(v.url, v.name)" target="_blank" rel="noopener" class="v-thumb">
               <img v-if="isImage(v.url)" :src="v.url" :alt="v.name" loading="lazy" />
               <span v-else class="v-file-card">📄 {{ v.name || v.url }}</span>
               <em>{{ voucherTypeLabel(v.type) }}</em>

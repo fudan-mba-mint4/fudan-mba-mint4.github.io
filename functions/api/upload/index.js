@@ -5,6 +5,7 @@
 import {
   corsResponse, optionsResponse, parseBody, requireLogin,
 } from '../../_utils.js'
+import { contentDisposition } from '../../_file.js'
 
 // 全量图片扩展名（不含 svg：svg 可内嵌脚本，存在 XSS 风险）
 const IMG_EXT = 'jpe?g|png|webp|gif|heic|heif|bmp|tiff?|avif'
@@ -25,7 +26,7 @@ export async function onRequest(context) {
   if (request.method !== 'POST') return corsResponse({ error: '不支持的请求方法' }, 405)
 
   try {
-    const { key, contentType, dataBase64 } = await parseBody(request)
+    const { key, contentType, name: originalName, dataBase64 } = await parseBody(request)
     if (!key || !dataBase64) return corsResponse({ error: '缺少 key 或 dataBase64' }, 400)
     const rule = KEY_RULES.find(r => r.re.test(key || ''))
     if (!rule) return corsResponse({ error: '非法的存储路径或文件类型' }, 400)
@@ -62,7 +63,10 @@ export async function onRequest(context) {
     const bodyBytes = new Uint8Array(binaryStr.length)
     for (let i = 0; i < binaryStr.length; i++) bodyBytes[i] = binaryStr.charCodeAt(i)
 
-    await env.R2.put(key, bodyBytes, { httpMetadata: { contentType } })
+    const httpMetadata = { contentType }
+    // 写入原始文件名：直接访问/分享 R2 链接或“另存为”时保留中文名；inline 不影响图片/PDF 预览
+    if (originalName) httpMetadata.contentDisposition = contentDisposition(originalName, 'inline')
+    await env.R2.put(key, bodyBytes, { httpMetadata })
     return corsResponse({
       message: '上传成功',
       url: `https://${env.R2_PUBLIC_DOMAIN || 'files.mint4.cn'}/${key}`,

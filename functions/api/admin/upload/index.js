@@ -4,6 +4,7 @@
 import {
   getSql, corsResponse, optionsResponse, parseBody, requireCommittee, logHistory,
 } from '../../../_utils.js'
+import { contentDisposition } from '../../../_file.js'
 
 export async function onRequest(context) {
   const { request, env } = context
@@ -13,7 +14,7 @@ export async function onRequest(context) {
   if (request.method !== 'POST') return corsResponse({ error: '不支持的请求方法' }, 405)
 
   try {
-    const { key, contentType, dataBase64, module: mod, note, log } = await parseBody(request)
+    const { key, contentType, name: originalName, dataBase64, module: mod, note, log } = await parseBody(request)
     if (!key || !dataBase64) return corsResponse({ error: '缺少 key 或 dataBase64' }, 400)
     if (!env.R2) return corsResponse({ error: 'R2 binding 未配置（请在 Pages 设置绑定 R2）' }, 500)
 
@@ -22,9 +23,9 @@ export async function onRequest(context) {
     const bodyBytes = new Uint8Array(binaryStr.length)
     for (let i = 0; i < binaryStr.length; i++) bodyBytes[i] = binaryStr.charCodeAt(i)
 
-    await env.R2.put(key, bodyBytes, {
-      httpMetadata: { contentType: contentType || 'application/octet-stream' },
-    })
+    const httpMetadata = { contentType: contentType || 'application/octet-stream' }
+    if (originalName) httpMetadata.contentDisposition = contentDisposition(originalName, 'inline')
+    await env.R2.put(key, bodyBytes, { httpMetadata })
 
     // 底层文件上传默认不单独写历史（由 knowledge/course/activities 等业务端点
     // 统一记录，避免一次业务操作产生「文件上传 + 业务更新」多条记录）。

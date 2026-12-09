@@ -714,7 +714,7 @@
               <div class="fin-voucher-slot">
                 <span class="fin-voucher-slot-title">支付凭证（转账截图 / 回单，可多张，图片/PDF）</span>
                 <div v-for="(v, i) in finVoucherList('payment')" :key="v.url" class="fin-voucher-file-row">
-                  <a :href="v.url" target="_blank" rel="noopener" class="fin-voucher-file">📎 {{ v.name || '已上传' }}</a>
+                  <a :href="fileHref(v.url, v.name)" target="_blank" rel="noopener" class="fin-voucher-file">📎 {{ v.name || '已上传' }}</a>
                   <button type="button" class="fin-item-del" @click="removeFinVoucherAt('payment', i)">删除</button>
                 </div>
                 <label class="fin-voucher-upload">{{ finVoucherUploading === 'payment' ? '上传中...' : '＋ 添加支付凭证' }}
@@ -724,7 +724,7 @@
               <div class="fin-voucher-slot">
                 <span class="fin-voucher-slot-title">订单页面截图（可多张，仅图片）</span>
                 <div v-for="(v, i) in finVoucherList('order')" :key="v.url" class="fin-voucher-file-row">
-                  <a :href="v.url" target="_blank" rel="noopener" class="fin-voucher-file">📎 {{ v.name || '已上传' }}</a>
+                  <a :href="fileHref(v.url, v.name)" target="_blank" rel="noopener" class="fin-voucher-file">📎 {{ v.name || '已上传' }}</a>
                   <button type="button" class="fin-item-del" @click="removeFinVoucherAt('order', i)">删除</button>
                 </div>
                 <label class="fin-voucher-upload">{{ finVoucherUploading === 'order' ? '上传中...' : '＋ 添加订单截图' }}
@@ -881,7 +881,7 @@
                 <div class="bd-field"><span class="bd-label">关联活动</span><span>{{ bdActivityTitle(budgetDetail.activityId) }}</span></div>
                 <div class="bd-field"><span class="bd-label">提交时间</span><span>{{ shortTime(budgetDetail.created_at) }}</span></div>
                 <div class="bd-field"><span class="bd-label">活动方案附件</span><span>
-                  <template v-if="bdAttachment"><a :href="bdAttachment.url" target="_blank" rel="noopener">📎 {{ bdAttachment.name }}</a><span class="dim">（{{ bdAttachment.size ? formatSize(bdAttachment.size) : '' }}）</span></template>
+                  <template v-if="bdAttachment"><a :href="fileHref(bdAttachment.url, bdAttachment.name)" target="_blank" rel="noopener">📎 {{ bdAttachment.name }}</a><span class="dim">（{{ bdAttachment.size ? formatSize(bdAttachment.size) : '' }}）</span></template>
                   <template v-else>—</template>
                 </span></div>
               </div>
@@ -966,7 +966,7 @@
               <div class="bd-section">
                 <div class="bd-label-row"><span class="bd-label">报销凭证（{{ (reimbDetail.vouchers || []).length }}）</span></div>
                 <div v-if="(reimbDetail.vouchers || []).length" class="rd-vouchers">
-                  <a v-for="(v, i) in reimbDetail.vouchers" :key="i" :href="v.url" target="_blank" rel="noopener" class="rd-voucher">
+                  <a v-for="(v, i) in reimbDetail.vouchers" :key="i" :href="fileHref(v.url, v.name)" target="_blank" rel="noopener" class="rd-voucher">
                     <img v-if="/\.(png|jpe?g|webp|gif)(\?|$)/i.test(v.url || '')" :src="v.url" :alt="v.name" loading="lazy" />
                     <span v-else class="rd-voucher-file">📄</span>
                     <span class="rd-voucher-name">{{ voucherLabel(v.type) }} · {{ v.name || '凭证' }}</span>
@@ -1090,7 +1090,7 @@
               </details>
               <details v-if="r.vouchers && r.vouchers.length" class="budget-objections">
                 <summary>查看凭证（{{ r.vouchers.length }}）</summary>
-                <div v-for="(v, i) in r.vouchers" :key="i" class="obj-row"><a :href="v.url" target="_blank" rel="noopener">{{ voucherLabel(v.type) }} · {{ v.name || v.url }}</a></div>
+                <div v-for="(v, i) in r.vouchers" :key="i" class="obj-row"><a :href="fileHref(v.url, v.name)" target="_blank" rel="noopener">{{ voucherLabel(v.type) }} · {{ v.name || v.url }}</a></div>
               </details>
               <div v-if="r.endorsement?.committee?.name" class="existing-meta">签字背书：{{ r.endorsement.committee.name }}</div>
             </div>
@@ -1643,6 +1643,7 @@ import { dataTypes, finTabs, coinsTabs, MODULE_ROLE_MAP, COIN_AUDITORS, ROLE_LAB
 import { formatSize, translateBoth, randomHex, extFromFileName, readFileAsBase64, formatTreeholeTime, shortTime, coinShortDate, flattenCourseFiles, sessionUrls, buildCmMgrRows } from '../utils/admin/utils.js'
 import { getAdminToken, adminHeaders, throwIfNotOk, uploadFileToAdmin } from '../utils/admin/api.js'
 import { uploadVoucherFiles, MAX_VOUCHER_FILES } from '../utils/voucherUpload.js'
+import { fileHref } from '../utils/fileLink.js'
 import ModuleBar from './admin/ModuleBar.vue'
 import ModuleTabs from './admin/ModuleTabs.vue'
 import SkeletonBlock from './SkeletonBlock.vue'

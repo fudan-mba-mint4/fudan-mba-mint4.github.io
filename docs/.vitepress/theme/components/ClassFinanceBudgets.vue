@@ -3,6 +3,7 @@ import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useFinanceV2 } from '../composables/useFinanceV2.js'
 import { getQueryParam } from '../utils/urlUtils.js'
 import { useUploadTask } from '../utils/uploader.js'
+import { fileHref } from '../utils/fileLink.js'
 import '../finance-styles.css'
 import SkeletonBlock from './SkeletonBlock.vue'
 import UploadProgress from './UploadProgress.vue'
@@ -498,7 +499,7 @@ const deadlineText = (b) => {
           <label class="f-label">{{ t.formAttachment }}</label>
           <div class="att-row">
             <template v-if="form.attachment">
-              <span class="att-file">📎 <a :href="form.attachment.url" target="_blank" rel="noopener">{{ form.attachment.name }}</a>（{{ formatSize(form.attachment.size) }}）</span>
+              <span class="att-file">📎 <a :href="fileHref(form.attachment.url, form.attachment.name)" target="_blank" rel="noopener">{{ form.attachment.name }}</a>（{{ formatSize(form.attachment.size) }}）</span>
               <button type="button" class="mini-del" @click="removeAttachment" :disabled="form.attachUploading">×</button>
             </template>
             <template v-else>
@@ -574,7 +575,7 @@ const deadlineText = (b) => {
               <span>{{ t.formGroup }}: {{ b.groupName || '—' }} · {{ t.proposer }}: {{ b.proposer || '—' }}</span>
               <span class="bc-amount">{{ t.budgetUpper }}: <b>¥{{ formatAmount(b.amount) }}</b></span>
             </div>
-            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="parseAttachment(b.attachment).url" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
+            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="fileHref(parseAttachment(b.attachment).url, parseAttachment(b.attachment).name)" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
             <div class="bc-actions" style="margin-top:10px"><button type="button" class="fc-detail-btn" @click="openFcDetail(b)">📄 {{ t.viewDetail }}</button></div>
             <div class="bc-vote">
               <div class="anon-note">{{ t.anonAllNote }}</div>
@@ -619,7 +620,7 @@ const deadlineText = (b) => {
               <span>{{ t.formGroup }}: {{ b.groupName || '—' }} · {{ t.proposer }}: {{ b.proposer || '—' }}</span>
               <span class="bc-amount">{{ t.budgetUpper }}: <b>¥{{ formatAmount(b.amount) }}</b></span>
             </div>
-            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="parseAttachment(b.attachment).url" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
+            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="fileHref(parseAttachment(b.attachment).url, parseAttachment(b.attachment).name)" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
             <div class="bc-actions" style="margin-top:10px"><button type="button" class="fc-detail-btn" @click="openFcDetail(b)">📄 {{ t.viewDetail }}</button></div>
             <div class="vote-row">
               <span class="vote-count">{{ t.forCount.replace('{n}', b.forCount) }} · {{ t.againstCount.replace('{n}', b.againstCount) }}</span>
@@ -641,7 +642,7 @@ const deadlineText = (b) => {
               <span>{{ t.formGroup }}: {{ b.groupName || '—' }} · {{ t.proposer }}: {{ b.proposer || '—' }}</span>
               <span class="bc-amount">{{ t.budgetUpper }}: <b>¥{{ formatAmount(b.amount) }}</b></span>
             </div>
-            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="parseAttachment(b.attachment).url" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
+            <div v-if="parseAttachment(b.attachment)" class="bc-attach"><span class="att-file">📎 <a :href="fileHref(parseAttachment(b.attachment).url, parseAttachment(b.attachment).name)" target="_blank" rel="noopener">{{ parseAttachment(b.attachment).name }}</a><template v-if="parseAttachment(b.attachment).size">（{{ formatSize(parseAttachment(b.attachment).size) }}）</template></span></div>
             <div class="bc-actions" style="margin-top:10px"><button type="button" class="fc-detail-btn" @click="openFcDetail(b)">📄 {{ t.viewDetail }}</button></div>
             <div v-if="b.exposeType === 'emergency'" class="emergency-tag">{{ t.emergencyTag }}</div>
           </div>
@@ -676,7 +677,7 @@ const deadlineText = (b) => {
         <div class="bd-field"><span class="bd-label">{{ t.activity }}</span><span>{{ fcDetail.activityId ? activityTitle(fcDetail.activityId) : '—' }}</span></div>
         <div class="bd-field"><span class="bd-label">{{ t.formSubmitTime || '提交时间' }}</span><span>{{ formatShortTime(fcDetail.createdAt) }}</span></div>
         <div class="bd-field"><span class="bd-label">{{ t.formAttachment }}</span><span>
-          <template v-if="parseAttachment(fcDetail.attachment)"><a :href="parseAttachment(fcDetail.attachment).url" target="_blank" rel="noopener">📎 {{ parseAttachment(fcDetail.attachment).name }}</a><template v-if="parseAttachment(fcDetail.attachment).size">（{{ formatSize(parseAttachment(fcDetail.attachment).size) }}）</template></template>
+          <template v-if="parseAttachment(fcDetail.attachment)"><a :href="fileHref(parseAttachment(fcDetail.attachment).url, parseAttachment(fcDetail.attachment).name)" target="_blank" rel="noopener">📎 {{ parseAttachment(fcDetail.attachment).name }}</a><template v-if="parseAttachment(fcDetail.attachment).size">（{{ formatSize(parseAttachment(fcDetail.attachment).size) }}）</template></template>
           <template v-else>—</template>
         </span></div>
       </div>

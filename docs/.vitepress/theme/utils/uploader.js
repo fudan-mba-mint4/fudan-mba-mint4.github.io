@@ -258,7 +258,8 @@ export async function uploadFile(file, opts = {}) {
     ? prepared.type
     : (MIME_BY_EXT[ext] || prepared.type || 'application/octet-stream')
   const dataBase64 = await fileToBase64(prepared)
-  const body = JSON.stringify({ key: finalKey, contentType, dataBase64, ...(extraBody || {}) })
+  // name 为（压缩后的）原始文件名，供后端写入 Content-Disposition，让 R2 裸链下载也保留中文名
+  const body = JSON.stringify({ key: finalKey, contentType, name: prepared.name, dataBase64, ...(extraBody || {}) })
   const url = resolveEndpoint(endpoint, kind)
   const auth = token || (typeof useAuth === 'function' ? (useAuth().getToken?.() || '') : '')
 
