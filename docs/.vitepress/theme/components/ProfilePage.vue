@@ -209,16 +209,20 @@
           <div class="form-group">
             <label class="info-label">证明图片（选填，最多 3 张）</label>
             <div class="proof-row">
-              <button type="button" class="proof-add" @click="fileInput.click()" :disabled="claimForm.proofs.length >= 3">＋ 添加图片</button>
+              <button type="button" class="proof-add" @click="fileInput.click()" :disabled="proofUploading || claimForm.proofs.length >= 3">
+                {{ proofUploading ? `上传中 ${proofProgress}%` : '＋ 添加图片' }}
+              </button>
               <div v-for="(u, i) in claimForm.proofs" :key="i" class="proof-thumb" :style="{ backgroundImage: `url(${u})` }" @click="removeProof(i)">
                 <span class="proof-x">×</span>
               </div>
             </div>
-            <input ref="fileInput" type="file" accept="image/*" multiple hidden @change="onProofFiles" />
+            <input ref="fileInput" type="file" accept="image/*" multiple hidden :disabled="proofUploading" @change="onProofFiles" />
+            <UploadProgress v-if="proofUploading" status="uploading" :progress="proofProgress" file-name="证明图片" />
+            <p v-if="proofError" class="claim-msg error" style="margin-top:6px">{{ proofError }}</p>
           </div>
           <div class="claim-actions">
-            <button type="button" class="claim-cancel" @click="showClaim = false">取消</button>
-            <button type="submit" class="claim-submit" :disabled="claimSubmitting">{{ claimSubmitting ? '提交中...' : '提交申报' }}</button>
+            <button type="button" class="claim-cancel" :disabled="proofUploading" @click="showClaim = false">取消</button>
+            <button type="submit" class="claim-submit" :disabled="claimSubmitting || proofUploading">{{ proofUploading ? '图片上传中…' : (claimSubmitting ? '提交中...' : '提交申报') }}</button>
           </div>
           <p v-if="claimMsg" class="claim-msg" :class="claimMsgType">{{ claimMsg }}</p>
         </form>
@@ -233,6 +237,8 @@ import { useRouter } from 'vitepress'
 import { useAuth } from '../composables/useAuth.js'
 import { useData } from '../composables/useData.js'
 import { fetchWithRetry } from '../utils/fetchWithRetry.js'
+import { uploadFile } from '../utils/uploader.js'
+import UploadProgress from './UploadProgress.vue'
 import { useCoins } from '../composables/useCoins.js'
 import { markRead } from '../composables/useUnread.js'
 import SkeletonBlock from './SkeletonBlock.vue'
@@ -262,6 +268,10 @@ const signupsLoading = ref(true)
 const showClaim = ref(false)
 const claimForm = ref({ ruleId: '', title: '', description: '', proofs: [] })
 const claimSubmitting = ref(false)
+// 证明图片上传状态：进度 + 失败可见；上传中禁止提交，避免漏图
+const proofUploading = ref(false)
+const proofProgress = ref(0)
+const proofError = ref('')
 const claimMsg = ref('')
 const claimMsgType = ref('success')
 const fileInput = ref(null)
@@ -363,42 +373,37 @@ async function onProofFiles(e) {
   const files = Array.from(e.target.files || [])
     .filter(f => /^image\//.test(f.type))
     .slice(0, 3 - claimForm.value.proofs.length)
-  for (const f of files) {
-    const url = await compressUpload(f)
-    if (url) claimForm.value.proofs.push(url)
-  }
   e.target.value = ''
-}
-async function compressUpload(file) {
+  if (!files.length || proofUploading.value) return
+  proofUploading.value = true
+  proofProgress.value = 0
+  proofError.value = ''
+  let failed = 0
+  let lastMsg = ''
   try {
-    const img = await new Promise((res, rej) => {
-      const i = new Image()
-      i.onload = () => res(i)
-      i.onerror = () => rej(new Error('图片解析失败'))
-      i.src = URL.createObjectURL(file)
-    })
-    const maxSide = 1600
-    let { width, height } = img
-    if (Math.max(width, height) > maxSide) {
-      const s = maxSide / Math.max(width, height)
-      width = Math.round(width * s); height = Math.round(height * s)
+    // 逐张上传：单张失败不影响已成功的图片（证明为选填，成功的先保留）
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const r = await uploadFile(files[i], {
+          kind: 'proof',
+          token: authToken.value,
+          username: currentUser.value?.username,
+          onProgress: (pct) => {
+            proofProgress.value = Math.min(99, Math.round(((i + pct / 100) / files.length) * 100))
+          },
+        })
+        claimForm.value.proofs.push(r.url)
+      } catch (err) {
+        failed++
+        lastMsg = err?.message || '上传失败'
+      }
     }
-    const canvas = document.createElement('canvas')
-    canvas.width = width; canvas.height = height
-    canvas.getContext('2d').drawImage(img, 0, 0, width, height)
-    const dataBase64 = canvas.toDataURL('image/jpeg', 0.82).split(',')[1]
-    const safeUser = String(currentUser.value.username || 'user').replace(/[^\w-]/g, '_')
-    const key = `proofs/${safeUser}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`
-    const res = await fetchWithRetry(`${API_PREFIX}/api/upload`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken.value}` },
-      body: JSON.stringify({ key, contentType: 'image/jpeg', dataBase64 }),
-    })
-    const j = await res.json().catch(() => ({}))
-    return j.url || ''
-  } catch (e) {
-    console.warn('上传失败:', e)
-    return ''
+    proofProgress.value = 100
+    if (failed) {
+      proofError.value = `${failed} 张图片上传失败${claimForm.value.proofs.length ? '，已成功的图片已保留' : ''}：${lastMsg}。请重新添加。`
+    }
+  } finally {
+    proofUploading.value = false
   }
 }
 function removeProof(i) {

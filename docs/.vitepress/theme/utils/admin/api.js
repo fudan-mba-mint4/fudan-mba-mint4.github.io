@@ -6,6 +6,7 @@ import { fetchWithRetry } from '../fetchWithRetry.js'
 import { API_PREFIX } from '../../composables/apiConfig.js'
 import { useAuth } from '../../composables/useAuth.js'
 import { randomHex, extFromFileName, readFileAsBase64 } from './utils.js'
+import { uploadFile } from '../uploader.js'
 
 // useAuth 为模块级单例；getToken 返回当前登录 token（localStorage 持久化）
 const { getToken } = useAuth()
@@ -35,22 +36,21 @@ export async function throwIfNotOk(res, action) {
 }
 
 /**
- * 上传图片/PDF：File -> base64 -> POST /api/admin/upload -> { url }
+ * 上传文件（班委接口）：统一走 uploader 核心（base64 -> POST /api/admin/upload）
  * @param {File} file
- * @param {string} customKey 自定义 R2 key（可选）
+ * @param {string} [customKey] 自定义 R2 key（可选；缺省 uploads/<ts>-<rand>.<ext>）
+ * @param {(percent:number, info?:object)=>void} [onProgress] 上传进度回调（可选）
  * @returns {Promise<string>} url
  */
-export async function uploadFileToAdmin(file, customKey) {
-  const key = customKey || `uploads/${Date.now()}-${randomHex(4)}.${extFromFileName(file.name)}`
-  const dataBase64 = await readFileAsBase64(file)
-  // 大文件给足单次超时（慢网络/代理下避免误判超时），并减少重试以免反复重传整个大文件
-  const res = await fetchWithRetry(`${API_PREFIX}/api/admin/upload`, {
-    method: 'POST',
-    headers: adminHeaders(),
-    body: JSON.stringify({ key, contentType: file.type || 'application/octet-stream', dataBase64 }),
-  }, { timeoutMs: 120000, retries: 2 })
-  await throwIfNotOk(res, '上传文件')
-  const data = await res.json()
-  if (!data.url) throw new Error('上传未返回 url')
-  return data.url
+export async function uploadFileToAdmin(file, customKey, onProgress) {
+  const r = await uploadFile(file, {
+    kind: 'admin',
+    endpoint: 'admin',
+    token: getAdminToken(),
+    key: customKey,
+    onProgress,
+    timeoutMs: 120000,
+    retries: 2,
+  })
+  return r.url
 }

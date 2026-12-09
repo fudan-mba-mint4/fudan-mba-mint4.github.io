@@ -3,6 +3,7 @@ import { ref, computed, watch } from 'vue'
 import { useFinanceV2 } from '../composables/useFinanceV2.js'
 import { getQueryParam } from '../utils/urlUtils.js'
 import { uploadVoucherFiles, newReimbId, MAX_VOUCHER_FILES } from '../utils/voucherUpload.js'
+import UploadProgress from './UploadProgress.vue'
 import '../finance-styles.css'
 import SkeletonBlock from './SkeletonBlock.vue'
 
@@ -42,7 +43,7 @@ function emptyReimbForm() {
   return {
     id: '', activityId: '', proposalId: '',
     description: '', items: [emptyItemRow()], vouchers: [],
-    uploading: false, submitting: false, msg: '',
+    uploading: false, uploadProgress: 0, uploadLabel: '', submitting: false, msg: '',
     editingId: null, editingStatus: '',
   }
 }
@@ -80,7 +81,7 @@ function editReimb(r) {
   reimbForm.value = {
     id: r.id, activityId: r.activityId || '', proposalId: r.proposalId || '',
     description: r.description || '', items, vouchers: [...(r.vouchers || [])],
-    uploading: false, submitting: false, msg: '',
+    uploading: false, uploadProgress: 0, uploadLabel: '', submitting: false, msg: '',
     editingId: r.id, editingStatus: r.status || '',
   }
   showReimbForm.value = true
@@ -103,12 +104,18 @@ async function addVoucherFiles(type, event) {
     return
   }
   f.uploading = true
+  f.uploadProgress = 0
+  f.uploadLabel = ''
   f.msg = ''
   try {
     const uploaded = await uploadVoucherFiles({
       files,
       token: authToken.value,
       username: currentUser.value?.username,
+      onProgress: (pct, info) => {
+        f.uploadProgress = pct
+        f.uploadLabel = (info && info.fileCount > 1) ? `（第 ${info.fileIndex + 1}/${info.fileCount} 个）` : ''
+      },
     })
     uploaded.forEach((r, i) => {
       let name
@@ -126,6 +133,8 @@ async function addVoucherFiles(type, event) {
     f.msg = e.message || t.value.loadFailed
   } finally {
     f.uploading = false
+    f.uploadProgress = 0
+    f.uploadLabel = ''
   }
 }
 function removeVoucher(i) { reimbForm.value.vouchers.splice(i, 1) }
@@ -309,6 +318,12 @@ watch(() => router.route.path, () => {
               </div>
             </div>
           </div>
+          <UploadProgress
+            v-if="reimbForm.uploading"
+            status="uploading"
+            :progress="reimbForm.uploadProgress || 0"
+            :file-name="'凭证上传中' + (reimbForm.uploadLabel || '')"
+          />
         </div>
         <div class="form-actions">
           <span v-if="reimbForm.msg" class="oppose-msg">{{ reimbForm.msg }}</span>

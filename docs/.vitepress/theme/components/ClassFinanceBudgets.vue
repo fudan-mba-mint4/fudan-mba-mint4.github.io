@@ -1,11 +1,11 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useFinanceV2 } from '../composables/useFinanceV2.js'
-import { fetchWithRetry } from '../utils/fetchWithRetry.js'
 import { getQueryParam } from '../utils/urlUtils.js'
-import { readFileAsBase64 } from '../utils/admin/utils.js'
+import { useUploadTask } from '../utils/uploader.js'
 import '../finance-styles.css'
 import SkeletonBlock from './SkeletonBlock.vue'
+import UploadProgress from './UploadProgress.vue'
 
 const {
   t, currentLang, loading, error, loadFinance, isAuthenticated, currentUser, authToken, router,
@@ -46,6 +46,11 @@ function emptyForm() {
   }
 }
 const form = ref(emptyForm())
+// 附件上传状态机：上传中禁止提交/存草稿，失败可重试或移除，避免“R2 有文件但单据附件为空”
+const attUpload = useUploadTask({ kind: 'budget' })
+const attState = attUpload.state
+const attUploading = attUpload.uploading
+const attFailed = attUpload.failed
 const rowTotal = (it) => Math.round(((Number(it.qty) || 0) * (Number(it.unitPrice) || 0)) * 100) / 100
 const itemsTotal = computed(() => form.value.detailItems.reduce((s, it) => s + rowTotal(it), 0))
 const formCanSubmit = computed(() => {
@@ -64,6 +69,7 @@ function removeItemRow(i) {
   if (form.value.detailItems.length > 1) form.value.detailItems.splice(i, 1)
 }
 function openForm(b) {
+  attUpload.reset()
   if (b) {
     // 回填：草稿（继续填写）或被退回（修改重交）的公示
     const fromDraft = b.status === 'draft'
@@ -97,74 +103,45 @@ function parseAttachment(att) {
 const attInput = ref(null)
 const formatSize = (n) => { const v = Number(n) || 0; return v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB' : v >= 1024 ? (v / 1024).toFixed(0) + ' KB' : v + ' B' }
 const extFromName = (name) => { const m = /\.([a-z0-9]+)$/i.exec(name || ''); return m ? m[1].toLowerCase() : 'bin' }
-// 复用课程资料图片压缩算法：>1MB 压到最大边长 1920px、质量 0.82、转 JPEG（gif 动图不压缩直传）
-async function compressImage(file) {
-  if (file.size <= 1024 * 1024) return file
-  return new Promise((resolve) => {
-    const img = new Image()
-    const reader = new FileReader()
-    reader.onload = (e) => {
-      img.onload = () => {
-        const canvas = document.createElement('canvas')
-        const ctx = canvas.getContext('2d')
-        let w = img.width, h = img.height
-        const maxDim = 1920
-        if (w > maxDim || h > maxDim) {
-          const ratio = Math.min(maxDim / w, maxDim / h)
-          w = Math.round(w * ratio); h = Math.round(h * ratio)
-        }
-        canvas.width = w; canvas.height = h
-        ctx.drawImage(img, 0, 0, w, h)
-        canvas.toBlob((blob) => {
-          if (blob) {
-            const compressed = new File([blob], file.name.replace(/\.[^.]+$/, '.jpg'), { type: 'image/jpeg' })
-            resolve(compressed)
-          } else resolve(file)
-        }, 'image/jpeg', 0.82)
-      }
-      img.src = e.target.result
-    }
-    reader.readAsDataURL(file)
-  })
-}
+// 附件选择后立即上传：压缩/校验/进度/重试统一走 uploader；结果写入 form.attachment
 async function onAttFile(e) {
   const file = e.target.files && e.target.files[0]
+  if (attInput.value) attInput.value.value = ''
   if (!file) return
-  if (file.size > 20 * 1024 * 1024) { form.value.attachMsg = '文件不能超过 20MB'; form.value.attachErr = true; return }
-  form.value.attachUploading = true
-  form.value.attachMsg = t.value.attachUploading
-  form.value.attachErr = false
   try {
-    // 图片复用课程资料压缩算法（>1MB 压到 1920px/质量0.82/JPEG），PDF/Word/PPT/Excel 文档直传
-    let upFile = file
-    if (/^image\//.test(file.type) && !/gif/i.test(file.type) && file.size > 1024 * 1024) {
-      upFile = await compressImage(file)
-    }
-    const key = `budgets/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${extFromName(upFile.name)}`
-    const dataBase64 = await readFileAsBase64(upFile)
-    // 复用课程资料大文件上传策略：base64 直传 + 单次超时放宽 120s + 少重试，避免慢网络反复重传
-    const res = await fetchWithRetry('/api/upload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken.value}` },
-      body: JSON.stringify({ key, contentType: upFile.type || file.type || 'application/octet-stream', dataBase64 }),
-    }, { timeoutMs: 120000, retries: 2 })
-    const json = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(json.error || '上传失败')
-    form.value.attachment = { name: file.name, url: json.url, size: upFile.size, type: upFile.type || file.type || '' }
-    form.value.attachMsg = t.value.attachUploaded
+    const r = await attUpload.start(file, { token: authToken.value })
+    form.value.attachment = { name: r.name, url: r.url, size: r.size, type: r.type }
+    form.value.attachMsg = ''
     form.value.attachErr = false
   } catch (err) {
-    form.value.attachMsg = (err && err.message) || t.value.loadFailed
+    // 失败原因与“重试 / 移除”由 UploadProgress 组件展示
+    form.value.attachMsg = err?.message || '上传失败'
     form.value.attachErr = true
-  } finally {
-    form.value.attachUploading = false
-    if (attInput.value) attInput.value.value = ''
   }
+}
+async function retryAtt() {
+  try {
+    const r = await attUpload.retry()
+    if (r) {
+      form.value.attachment = { name: r.name, url: r.url, size: r.size, type: r.type }
+      form.value.attachMsg = ''
+      form.value.attachErr = false
+    }
+  } catch (e) { /* 仍为 error 态，UploadProgress 继续展示 */ }
 }
 function removeAttachment() {
   form.value.attachment = null
   form.value.attachMsg = ''
   form.value.attachErr = false
+  attUpload.reset()
+}
+// 提交/存草稿前的附件防呆：上传中等待、失败需重试或显式移除（附件本身选填）
+function attachmentBlocked() {
+  if (attUploading.value) return '附件正在上传，请等待进度完成后再提交'
+  if (attFailed.value && !form.value.attachment) {
+    return '附件尚未上传成功：请点“重试”，或点“移除”后再提交（不带附件也可提交）'
+  }
+  return ''
 }
 /* 灰色提交点击：标记不合规字段红框抖动 */
 function collectInvalidFields() {
@@ -209,6 +186,8 @@ function trySubmit() {
 async function submitForm() {
   const f = form.value
   if (!formCanSubmit.value || f.submitting) return
+  const block = attachmentBlocked()
+  if (block) { f.msg = block; return }
   f.submitting = true
   f.msg = ''
   try {
@@ -276,6 +255,8 @@ watch([openBudgets, pendingSettleBudgets, doneBudgets], () => {
 async function saveDraftForm() {
   const f = form.value
   if (f.submitting) return
+  const block = attachmentBlocked()
+  if (block) { f.msg = block; return }
   f.submitting = true
   f.msg = ''
   try {
@@ -521,8 +502,8 @@ const deadlineText = (b) => {
               <button type="button" class="mini-del" @click="removeAttachment" :disabled="form.attachUploading">×</button>
             </template>
             <template v-else>
-              <input ref="attInput" type="file" class="fp-input att-input" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,image/*" @change="onAttFile" />
-              <span v-if="form.attachMsg" class="dim" :class="{ 'att-err': form.attachErr }">{{ form.attachMsg }}</span>
+              <input ref="attInput" type="file" class="fp-input att-input" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,image/*" :disabled="attUploading" @change="onAttFile" />
+              <UploadProgress :state="attState" @retry="retryAtt" @remove="removeAttachment" />
             </template>
           </div>
         </div>
@@ -534,9 +515,9 @@ const deadlineText = (b) => {
         </div>
         <div class="form-actions">
           <span v-if="form.msg" class="oppose-msg">{{ form.msg }}</span>
-          <button class="btn-ghost" :disabled="form.submitting" @click="saveDraftForm">{{ t.saveDraft }}</button>
-          <button class="btn-oppose primary" :class="{ 'btn-disabled': !formCanSubmit }" :disabled="form.submitting" @click="trySubmit">
-            {{ form.submitting ? t.submitting : (form.isDraft ? t.submitBudget : (form.editingId ? t.resubmit : t.submitBudget)) }}
+          <button class="btn-ghost" :disabled="form.submitting || attUploading" @click="saveDraftForm">{{ t.saveDraft }}</button>
+          <button class="btn-oppose primary" :class="{ 'btn-disabled': !formCanSubmit || attUploading }" :disabled="form.submitting || attUploading" @click="trySubmit">
+            {{ attUploading ? '附件上传中…' : (form.submitting ? t.submitting : (form.isDraft ? t.submitBudget : (form.editingId ? t.resubmit : t.submitBudget))) }}
           </button>
           <button class="btn-ghost" @click="showForm = false; form = emptyForm()">{{ t.close }}</button>
         </div>

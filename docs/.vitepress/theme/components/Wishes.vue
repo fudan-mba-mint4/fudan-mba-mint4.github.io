@@ -45,7 +45,7 @@
             <div v-for="(img, i) in pendingImages" :key="i" class="img-preview">
               <img :src="img.preview" />
               <button class="img-remove" :disabled="img.uploading" @click="removeImage(i)">×</button>
-              <div v-if="img.uploading" class="img-uploading">{{ t.uploading }}</div>
+              <div v-if="img.uploading" class="img-uploading">{{ img.progress ? img.progress + '%' : t.uploading }}</div>
               <div v-else-if="img.error" class="img-uploading img-failed">{{ t.uploadFail }}</div>
             </div>
           </div>
@@ -291,6 +291,7 @@ import { useAuth } from '../composables/useAuth.js'
 import { useLang } from '../composables/useLang'
 import { API_PREFIX } from '../composables/apiConfig.js'
 import { fetchWithRetry } from '../utils/fetchWithRetry.js'
+import { uploadFile } from '../utils/uploader.js'
 import SkeletonBlock from './SkeletonBlock.vue'
 
 const PAGE_SIZE = 12
@@ -566,11 +567,12 @@ async function onSelectImage(e) {
       url: null,
       uploading: true,
       error: false,
+      progress: 0,
     })
     pendingImages.value.push(item)
     // 选择后立即上传，发布时直接带上已返回的 URL
     try {
-      item.url = await uploadImage(item.file)
+      item.url = await uploadImage(item.file, (pct) => { item.progress = pct })
     } catch (err) {
       item.error = true
       showToast(err.message || t.value.imgFail)
@@ -813,24 +815,12 @@ function randHex(n) {
   return Array.from(arr).map(b => b.toString(16).padStart(2, '0')).join('')
 }
 
-async function uploadImage(file) {
-  const key = `wishes/${Date.now()}-${randHex(4)}.jpg`
-  const dataBase64 = await readAsBase64(file)
-  const res = await fetchWithRetry(`${API_PREFIX}/api/upload`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${getToken()}`,
-    },
-    body: JSON.stringify({ key, contentType: 'image/jpeg', dataBase64 }),
-  }, { timeoutMs: 120000, retries: 2 })
-  if (!res.ok) {
-    let msg = '图片上传失败'
-    try { const e = await res.json(); if (e.error) msg = e.error } catch {}
-    throw new Error(msg)
-  }
-  const d = await res.json()
-  return d.url
+async function uploadImage(file, onProgress) {
+  // 图片已在 onSelectImage 中按 1600/JPEG0.85 压缩，这里只走统一上传（进度/重试/错误）
+  const r = await uploadFile(file, {
+    kind: 'wish', compress: false, token: getToken(), onProgress,
+  })
+  return r.url
 }
 
 let io = null

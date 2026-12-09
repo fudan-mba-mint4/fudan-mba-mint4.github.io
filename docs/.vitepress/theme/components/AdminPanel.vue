@@ -732,9 +732,15 @@
                 </label>
               </div>
             </div>
+            <div v-if="finVoucherUploading" style="margin-top:8px">
+              <div style="height:6px;border-radius:999px;background:#e9ecef;overflow:hidden">
+                <div :style="{ width: (finVoucherProgress || 0) + '%', height: '100%', background: 'var(--vp-c-brand-1, #3e7bfa)', transition: 'width .18s ease' }"></div>
+              </div>
+              <span style="font-size:12px;color:#667085">凭证上传中 {{ finVoucherProgress || 0 }}%（完成前请勿提交）</span>
+            </div>
           </div>
           <div class="form-actions">
-            <button type="submit" class="submit-btn" :disabled="submitting || !finCanSubmit">{{ submitting ? '提交中...' : '提交并发布' }}</button>
+            <button type="submit" class="submit-btn" :disabled="submitting || !finCanSubmit || !!finVoucherUploading">{{ finVoucherUploading ? '凭证上传中…' : (submitting ? '提交中...' : '提交并发布') }}</button>
             <button type="button" class="existing-del" @click="closeFinForm">取消</button>
           </div>
         </form>
@@ -2825,6 +2831,7 @@ const kbStats = computed(() => [
 
 // ===== 直接付款凭证（支付凭证 / 订单页面截图，走 /api/upload receipts/ 前缀，支持多文件）=====
 const finVoucherUploading = ref('')
+const finVoucherProgress = ref(0)
 const finVoucherList = (type) => (finForm.value.vouchers || []).filter(v => v.type === type)
 function removeFinVoucherAt(type, i) {
   const list = finVoucherList(type)
@@ -2847,17 +2854,19 @@ async function onFinVoucher(type, e) {
     return
   }
   finVoucherUploading.value = type
+  finVoucherProgress.value = 0
   try {
     const uploaded = await uploadVoucherFiles({
       files,
       token: getAdminToken(),
       username: currentUser.value?.username,
+      onProgress: (pct) => { finVoucherProgress.value = pct },
     })
     uploaded.forEach((r, i) => {
       finForm.value.vouchers.push({ type, url: r.url, name: files[i].name?.slice(-40) || `凭证_${i + 1}` })
     })
   } catch (err) { showToast('凭证上传失败：' + err.message, 'error') }
-  finally { finVoucherUploading.value = '' }
+  finally { finVoucherUploading.value = ''; finVoucherProgress.value = 0 }
 }
 
 // ===== 提交班费（结构化流水 POST /api/admin/finance/transactions）=====
